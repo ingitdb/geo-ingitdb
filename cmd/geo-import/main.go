@@ -19,7 +19,9 @@ import (
 	"archive/zip"
 	"bufio"
 	"bytes"
-	"encoding/json"
+	jsonv1 "encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"flag"
 	"fmt"
 	"io"
@@ -320,7 +322,7 @@ func writeRecords(collectionDir string, records []record) error {
 		return err
 	}
 	for _, r := range records {
-		buf, err := json.MarshalIndent(r.Data, "", "  ")
+		buf, err := json.Marshal(r.Data, jsonv1.DefaultOptionsV1(), jsontext.WithIndent("  "))
 		if err != nil {
 			return fmt.Errorf("marshal %s: %w", r.Key, err)
 		}
