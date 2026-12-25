@@ -24,10 +24,11 @@
 package main
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
+	jsonv1 "encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"flag"
 	"fmt"
@@ -150,7 +151,7 @@ func loadCountryISO3(dir string) (map[string]string, error) {
 		var c struct {
 			ISO3 string `json:"iso3"`
 		}
-		if err := json.Unmarshal(data, &c); err != nil {
+		if err := json.Unmarshal(data, &c, jsonv1.DefaultOptionsV1()); err != nil {
 			return nil, fmt.Errorf("%s: %w", name, err)
 		}
 		if c.ISO3 != "" {
@@ -222,19 +223,19 @@ func indicatorURL(indicator string, perPage, page int) string {
 // decodePage parses `[meta, [observation...]]`. The API reports problems such
 // as an unknown indicator as a one-element array holding a message list.
 func decodePage(data []byte) (pageMeta, []observation, error) {
-	var parts []json.RawMessage
-	if err := json.Unmarshal(data, &parts); err != nil {
+	var parts []jsonv1.RawMessage
+	if err := json.Unmarshal(data, &parts, jsonv1.DefaultOptionsV1()); err != nil {
 		return pageMeta{}, nil, err
 	}
 	if len(parts) < 2 {
 		return pageMeta{}, nil, fmt.Errorf("API returned an error payload: %s", truncate(string(data), 200))
 	}
 	var meta pageMeta
-	if err := json.Unmarshal(parts[0], &meta); err != nil {
+	if err := json.Unmarshal(parts[0], &meta, jsonv1.DefaultOptionsV1()); err != nil {
 		return pageMeta{}, nil, err
 	}
 	var obs []observation
-	if err := json.Unmarshal(parts[1], &obs); err != nil {
+	if err := json.Unmarshal(parts[1], &obs, jsonv1.DefaultOptionsV1()); err != nil {
 		return pageMeta{}, nil, err
 	}
 	return meta, obs, nil
@@ -371,14 +372,11 @@ func writeRecords(collectionDir string, records []record) error {
 // marshalRecord renders indented JSON with a trailing newline. HTML escaping is
 // off so URLs keep a literal "&" instead of "&".
 func marshalRecord(v any) ([]byte, error) {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(v); err != nil {
+	data, err := json.Marshal(v, jsonv1.DefaultOptionsV1(), jsontext.EscapeForHTML(false), jsontext.WithIndent("  "))
+	if err != nil {
 		return nil, err
 	}
-	return buf.Bytes(), nil
+	return append(data, '\n'), nil
 }
 
 // registerCollection appends "<name>: <name>" to the root collections file
@@ -466,9 +464,9 @@ func (h *httpFetcher) once(u string) (body []byte, retry bool, err error) {
 // cacheEntry is the on-disk form of one cached response: the body plus the
 // time it was downloaded, so re-reading the cache reproduces the same records.
 type cacheEntry struct {
-	URL       string          `json:"url"`
-	FetchedAt time.Time       `json:"fetched_at"`
-	Body      json.RawMessage `json:"body"`
+	URL       string            `json:"url"`
+	FetchedAt time.Time         `json:"fetched_at"`
+	Body      jsonv1.RawMessage `json:"body"`
 }
 
 // cachedFetcher serves a URL from dir when cached and otherwise delegates to
@@ -493,7 +491,7 @@ func (c *cachedFetcher) Get(u string) (response, error) {
 	if !c.refresh {
 		if data, err := readFile(cachePath); err == nil {
 			var e cacheEntry
-			if json.Unmarshal(data, &e) == nil && e.URL == u && c.usable(e.Body) {
+			if json.Unmarshal(data, &e, jsonv1.DefaultOptionsV1()) == nil && e.URL == u && c.usable(e.Body) {
 				return response{Body: e.Body, FetchedAt: e.FetchedAt.UTC()}, nil
 			}
 		}
